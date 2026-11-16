@@ -9,4 +9,10 @@ Editor de vídeos de letra (lyric video) que roda direto no navegador (Chrome/Ed
 
 Uso: abra a página do GitHub Pages ou o `index.html`.
 
-Por Pixel Shell.
+---
+
+© 2026 Pixel Shell. Todos os direitos reservados.
+
+O Lyric Video Editor e seu código-fonte são propriedade da Pixel Shell. Não é permitido copiar, redistribuir ou vender este software, no todo ou em parte, sem autorização prévia por escrito.
+
+Os vídeos criados com o editor pertencem a quem os criou. As músicas, letras, imagens e vídeos usados neles continuam protegidos por seus respectivos direitos autorais, e o uso é de responsabilidade do usuário.
