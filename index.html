@@ -189,6 +189,7 @@ td input{padding:3px;width:100%;min-width:34px}
       <select data-k="res"><option value="360">360p</option><option value="480">480p</option><option value="720">720p (HD)</option><option value="1080">1080p (Full HD)</option></select></div>
     <div class="f"><label>Quadros por segundo</label>
       <select data-k="fps"><option value="24">24</option><option value="30">30</option><option value="60">60</option></select></div>
+    <div class="f inl"><label><input type="checkbox" id="lite" checked> Modo leve (sem desfoque de sombra e brilho, para PCs fracos)</label></div>
     <button id="btnExport" class="pink" style="width:100%;padding:10px">Exportar vídeo</button>
     <button id="btnCancel" style="width:100%;margin-top:6px;display:none">Cancelar</button>
     <div id="prog"><div id="progBar"></div></div>
@@ -352,8 +353,8 @@ function drawText(ctx,W,H,u,text,sizeU,yPct,tl,d,nextText,kp){
     if(part){
       ctx.shadowColor='transparent';ctx.shadowBlur=0;
       if(S.outW>0){ctx.lineWidth=S.outW*u*2;ctx.strokeStyle=S.outC;ctx.strokeText(part,px,yy)}
-      if(S.glow>0){ctx.shadowColor=S.hiColor;ctx.shadowBlur=S.glow*u*1.5;ctx.shadowOffsetY=0}
-      else if(S.shB>0){ctx.shadowColor=S.shC;ctx.shadowBlur=S.shB*u;ctx.shadowOffsetY=S.shB*u*0.3}
+      if(S.glow>0&&!lite()){ctx.shadowColor=S.hiColor;ctx.shadowBlur=S.glow*u*1.5;ctx.shadowOffsetY=0}
+      else if(S.shB>0&&!lite()){ctx.shadowColor=S.shC;ctx.shadowBlur=S.shB*u;ctx.shadowOffsetY=S.shB*u*0.3}
       ctx.fillStyle=S.color;ctx.fillText(part,px,yy);
       ctx.shadowColor='transparent';
       const n=clamp(filled-done,0,part.length);
@@ -386,8 +387,7 @@ function drawText(ctx,W,H,u,text,sizeU,yPct,tl,d,nextText,kp){
     ctx.restore();
   }
 }
-function renderFrame(ctx,W,H,t,m){
-  const u=Math.min(W,H)/100,D=dur();
+function drawBg(ctx,W,H,t,D){
   const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,S.bg1);g.addColorStop(1,S.bg2);
   ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
   if(bg.kind==='image'&&bg.img.complete&&bg.img.naturalWidth){
@@ -402,6 +402,15 @@ function renderFrame(ctx,W,H,t,m){
     r.addColorStop(0,'rgba(0,0,0,0)');r.addColorStop(1,`rgba(0,0,0,${S.vignette/100*0.9})`);
     ctx.fillStyle=r;ctx.fillRect(0,0,W,H);
   }
+}
+let bgCache=null;
+function renderFrame(ctx,W,H,t,m){
+  const u=Math.min(W,H)/100,D=dur();
+  const moving=bg.kind==='video'||(bg.kind==='image'&&S.kenburns);
+  if(exporting&&!moving){
+    if(!bgCache){bgCache=document.createElement('canvas');bgCache.width=W;bgCache.height=H;drawBg(bgCache.getContext('2d'),W,H,t,D)}
+    ctx.drawImage(bgCache,0,0);
+  }else drawBg(ctx,W,H,t,D);
   const first=m.firstStart;
   if(S.title){
     if(first==null)drawText(ctx,W,H,u,S.title,S.titleSize,S.posY,9999,Infinity,'');
@@ -663,6 +672,7 @@ $('#auFile').onchange=e=>{
 $('#btnAuX').onclick=()=>{pause();audioEl.removeAttribute('src');audioEl.load();hasAudio=false;peaks=null;$('#auName').textContent='Nenhum';T=0;dirty=true};
 
 /* ---------- exportação ---------- */
+const lite=()=>exporting&&$('#lite').checked;
 function pickMime(){
   const l=['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
   for(const m of l)if(MediaRecorder.isTypeSupported(m))return m;return '';
@@ -692,19 +702,21 @@ $('#btnExport').onclick=async()=>{
     const stopped=new Promise(r=>rec.onstop=r);
     if(hasAudio)audioEl.currentTime=0;
     if(bg.kind==='video'){bgVideo.currentTime=0;await bgVideo.play().catch(()=>{})}
-    const model=buildModel();
+    const model=buildModel();bgCache=null;
     renderFrame(ex,W,H,0,model);
     rec.start(500);
     if(hasAudio)await audioEl.play();
     const t0=performance.now();
     await new Promise(res=>{
+      let last=0;
       (function loop(){
         if(abort){res();return}
-        const t=hasAudio?audioEl.currentTime:(performance.now()-t0)/1000;
-        renderFrame(ex,W,H,t,buildModel());
-        setProg(t/d,'Exportando '+W+'×'+H+' — '+fmt(t)+' / '+fmt(d)+' ('+Math.round(t/d*100)+'%)');
+        const t0f=performance.now();
+        const t=hasAudio?audioEl.currentTime:(t0f-t0)/1000;
+        renderFrame(ex,W,H,t,model);
+        if(t0f-last>500){last=t0f;setProg(t/d,'Exportando '+W+'×'+H+' — '+fmt(t)+' / '+fmt(d)+' ('+Math.round(t/d*100)+'%)')}
         if(t>=d||(hasAudio&&audioEl.ended)){res();return}
-        requestAnimationFrame(loop);
+        setTimeout(loop,Math.max(8,1000/fps-(performance.now()-t0f)));
       })();
     });
     await sleep(300);
