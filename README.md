@@ -7,6 +7,10 @@ Editor de vídeos de letra (lyric video) que roda direto no navegador (Chrome/Ed
 - Imagem ou vídeo de fundo, áudio (mp3, wav...)
 - Exporta de 360p a 1080p
 
+## Android
+
+App em Kotlin na pasta `android/`. O APK é gerado pelo GitHub Actions (workflow **Android APK**, artefato `LyricVideoEditor-apk`). A lógica de tempos e animações fica em `android/core`, sem dependência de Android, para o futuro app de desktop.
+
 ## Versões
 
 - **v2** (`index.html`): versão atual, com efeito karaokê, onda do áudio com marcas arrastáveis, velocidade 0.5x/0.75x para sincronizar, desfazer marca, ajuste fino, importar/exportar `.lrc`, exportar `.srt`, temas prontos, brilho, caixa atrás do texto, alinhamento, espaçamento de letras, vinheta, zoom lento (Ken Burns) e contagem 3-2-1.
