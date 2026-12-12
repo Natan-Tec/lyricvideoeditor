@@ -5,6 +5,10 @@ on:
     paths: ['android/**', '.github/workflows/android.yml']
     tags: ['android-v*']
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Criar release com esta tag (ex.: android-v0.1). Vazio = só compila.'
+        required: false
 permissions:
   contents: write
 jobs:
@@ -24,10 +28,11 @@ jobs:
           name: LyricVideoEditor-apk
           path: LyricVideoEditor-*.apk
       - name: Criar release
-        if: startsWith(github.ref, 'refs/tags/android-v')
+        if: startsWith(github.ref, 'refs/tags/android-v') || inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          gh release create "$GITHUB_REF_NAME" LyricVideoEditor-*.apk \
-            --title "Lyric Video Editor Android ${GITHUB_REF_NAME#android-v}" \
-            --notes "App Android em Kotlin (versão ${GITHUB_REF_NAME#android-v}). Baixe o APK abaixo e instale no celular (pode ser preciso permitir a instalação de fontes desconhecidas). Versão inicial: ainda sem vídeo de fundo, keyframes, onda do áudio e temas da versão web."
+          gh release create "$TAG" LyricVideoEditor-*.apk --target "$GITHUB_SHA" \
+            --title "Lyric Video Editor Android ${TAG#android-v}" \
+            --notes "App Android em Kotlin (versão ${TAG#android-v}). Baixe o APK abaixo e instale no celular (pode ser preciso permitir a instalação de fontes desconhecidas). Versão inicial: ainda sem vídeo de fundo, keyframes, onda do áudio e temas da versão web."
