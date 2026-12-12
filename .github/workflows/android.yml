@@ -1,8 +1,12 @@
 name: Android APK
 on:
   push:
+    branches: [main]
     paths: ['android/**', '.github/workflows/android.yml']
+    tags: ['android-v*']
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -13,7 +17,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.11.1' }
       - run: gradle -p android :core:test :app:assembleDebug
+      - name: Renomear APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk LyricVideoEditor-${GITHUB_REF_NAME//\//-}.apk
       - uses: actions/upload-artifact@v4
         with:
           name: LyricVideoEditor-apk
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: LyricVideoEditor-*.apk
+      - name: Criar release
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" LyricVideoEditor-*.apk \
+            --title "Lyric Video Editor Android ${GITHUB_REF_NAME#android-v}" \
+            --notes "App Android em Kotlin (versão ${GITHUB_REF_NAME#android-v}). Baixe o APK abaixo e instale no celular (pode ser preciso permitir a instalação de fontes desconhecidas). Versão inicial: ainda sem vídeo de fundo, keyframes, onda do áudio e temas da versão web."
