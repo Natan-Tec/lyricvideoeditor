@@ -111,6 +111,20 @@ td input{padding:3px;width:100%;min-width:34px}
     <div class="f"><label>Tema pronto</label><select id="themeSel"><option value="">— escolher um tema —</option></select></div>
     <div class="f inl"><label><input type="checkbox" data-k="karaoke"> Efeito karaokê (a linha vai sendo preenchida enquanto canta)</label></div>
     <div class="f inl"><label>Cor do karaokê / brilho</label><input type="color" data-k="hiColor"></div>
+    <div class="f"><label>Velocidade do preenchimento (padrão para todas as linhas)</label><select id="kCurveSel"></select></div>
+    <h3>Preenchimento da linha selecionada</h3>
+    <div class="hint" id="kLineName"></div>
+    <div class="g2" style="margin-top:6px">
+      <div class="f"><label>Tempo (s) — vazio = automático</label><input type="number" id="kDur" min="0.2" max="60" step="0.1" placeholder="auto"></div>
+      <div class="f"><label>Curva desta linha</label><select id="kLineCurve"></select></div>
+    </div>
+    <div id="kCustom" style="display:none">
+      <div class="f inl"><label>Início</label><input type="range" id="kc0" min="0.2" max="3" step="0.1"><output></output></div>
+      <div class="f inl"><label>Meio</label><input type="range" id="kc1" min="0.2" max="3" step="0.1"><output></output></div>
+      <div class="f inl"><label>Fim</label><input type="range" id="kc2" min="0.2" max="3" step="0.1"><output></output></div>
+    </div>
+    <div class="g2"><button id="kAuto">Voltar ao automático</button><button id="kDemo" class="accent">▶ Testar esta linha</button></div>
+    <p class="hint">Escolha uma linha na lista. A velocidade diz o quanto o amarelo anda rápido em cada parte da linha: acima de 1 acelera, abaixo de 1 desacelera. Sem tempo definido, a duração é calculada pelo tamanho da letra. O tempo nunca passa do que a linha fica na tela.</p>
     <div class="f"><label>Fonte</label>
       <select data-k="font" id="fontSel"></select>
       <button id="btnFont" style="margin-top:6px">Carregar fonte do PC (.ttf/.otf)</button>
@@ -256,11 +270,30 @@ function evalAnim(a,p){
   return o;
 }
 
+/* ---------- preenchimento do karaokê: curva de velocidade ---------- */
+/* velocidades no início, no meio e no fim da linha; a curva é a área acumulada dessa velocidade */
+const CURVES={'Constante':[1,1,1],'Começa devagar':[.4,1,1.6],'Termina devagar':[1.6,1,.4],'Rápido no meio':[.5,1.8,.5],'Lento no meio':[1.5,.4,1.5]};
+function fillProg(u,sp){
+  u=clamp(u,0,1);
+  const v=x=>x<.5?sp[0]+(sp[1]-sp[0])*x*2:sp[1]+(sp[2]-sp[1])*(x-.5)*2;
+  const N=40;let a=0,tot=0;
+  for(let i=0;i<N;i++){
+    const x0=i/N,x1=(i+1)/N,seg=(v(x0)+v(x1))/2/N;tot+=seg;
+    if(x1<=u)a+=seg;else if(x0<u)a+=(v(x0)+v(u))/2*(u-x0);
+  }
+  return tot>0?a/tot:u;
+}
+function karaProg(cur,t){
+  const len=cur.end-cur.start,auto=Math.min(len*0.95,Math.max(1.5,cur.text.length*0.25));
+  const span=cur.kd>0?Math.min(cur.kd,len):auto;
+  return fillProg((t-cur.start)/span,cur.kc||S.kCurve);
+}
+
 /* ---------- estado ---------- */
 const DEF={title:'',lyrics:'',font:'Arial',size:8,bold:true,italic:false,upper:false,color:'#ffffff',outC:'#000000',outW:0.9,
  shC:'#000000',shB:1.5,posY:50,maxW:86,lh:1.2,nextOn:true,nextOp:45,titleSize:9,titleTop:true,bg1:'#1b1b3a',bg2:'#0b0b14',dim:35,
  maxDur:12,latency:0.2,inDur:0.5,outDur:0.4,aspect:'16:9',res:'720',fps:'30',vol:100,
- karaoke:true,hiColor:'#ffd84d',spacing:0,align:'center',glow:0,boxOn:false,boxColor:'#000000',boxOp:55,vignette:25,kenburns:false,countdown:true,skipTags:true};
+ karaoke:true,kCurve:[1,1,1],hiColor:'#ffd84d',spacing:0,align:'center',glow:0,boxOn:false,boxColor:'#000000',boxOp:55,vignette:25,kenburns:false,countdown:true,skipTags:true};
 const S=Object.assign({},DEF,{lines:[],sel:0,inSel:'b:Fade',outSel:'b:Fade',inAnim:clone(PRESETS_IN['Fade']),outAnim:clone(PRESETS_OUT['Fade']),userPresets:{}});
 let rate=1,editT='in',dirty=true,playing=false,T=0,lastNow=0,demo=false,exporting=false,abort=false,hasAudio=false;
 
@@ -292,7 +325,7 @@ function lyricLines(){return S.lyrics.split('\n').map(x=>x.trim()).filter(l=>l&&
 /* ---------- modelo das linhas ---------- */
 function buildModel(){
   const d=dur();
-  const timed=S.lines.map((l,i)=>({text:l.text,start:l.start,i})).filter(l=>l.start!=null).sort((a,b)=>a.start-b.start);
+  const timed=S.lines.map((l,i)=>({text:l.text,start:l.start,i,kd:l.kd,kc:l.kc})).filter(l=>l.start!=null).sort((a,b)=>a.start-b.start);
   timed.forEach((l,k)=>{
     const nx=timed[k+1];let e=l.start+S.maxDur;
     if(nx)e=Math.min(e,nx.start);else if(hasAudio)e=Math.min(e,d);
@@ -423,8 +456,7 @@ function renderFrame(ctx,W,H,t,m){
   }
   const cur=m.lines.find(l=>t>=l.start&&t<l.end);
   if(cur){
-    const span=Math.min((cur.end-cur.start)*0.95,Math.max(1.5,cur.text.length*0.25));
-    const kp=S.karaoke?clamp((t-cur.start)/span,0,1):null;
+    const kp=S.karaoke?karaProg(cur,t):null;
     drawText(ctx,W,H,u,cur.text,S.size,S.posY,t-cur.start,cur.end-cur.start,cur.next,kp);
   }else if(S.countdown){
     const nx=m.lines.find(l=>l.start>t);
@@ -454,8 +486,8 @@ function tick(now){
   dirty=false;
   if(demo){
     const text=(S.lines[S.sel]&&S.lines[S.sel].text)||'Texto de exemplo';
-    const hold=1.4,total=S.inDur+hold+S.outDur+0.4,dt=(now/1000)%total,d=S.inDur+hold+S.outDur;
-    renderFrame(cx,cv.width,cv.height,dt,{lines:[{text,start:0,end:d,next:''}],firstStart:0});
+    const sl=S.lines[S.sel]||{},hold=Math.max(1.4,(sl.kd>0?sl.kd:0)+0.5),total=S.inDur+hold+S.outDur+0.4,dt=(now/1000)%total,d=S.inDur+hold+S.outDur;
+    renderFrame(cx,cv.width,cv.height,dt,{lines:[{text,start:0,end:d,next:'',kd:sl.kd,kc:sl.kc}],firstStart:0});
     return;
   }
   const m=buildModel();
@@ -518,7 +550,7 @@ let rows=[];
 function parseLyrics(){
   const arr=lyricLines();
   const old=S.lines;
-  S.lines=arr.map((text,i)=>({text,start:old[i]?old[i].start:null}));
+  S.lines=arr.map((text,i)=>({text,start:old[i]?old[i].start:null,kd:old[i]&&old[i].kd||null,kc:old[i]&&old[i].kc||null}));
   if(S.sel>=S.lines.length)S.sel=Math.max(0,S.lines.length-1);
   buildList();
 }
@@ -537,7 +569,7 @@ function buildList(){
     r.addEventListener('click',()=>{S.sel=i;if(l.start!=null)seek(l.start);buildList();dirty=true});
     box.appendChild(r);rows.push(r);
   });
-  lastActive=-2;dirty=true;
+  lastActive=-2;dirty=true;syncK();
 }
 $('#btnDistrib').onclick=()=>{
   const n=S.lines.length;if(!n)return;
@@ -569,7 +601,7 @@ function syncControls(){document.querySelectorAll('[data-k]').forEach(el=>writeE
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.tab===b.dataset.tab));
-  if(b.dataset.tab!=='anim'){demo=false;$('#demoBtn').textContent='▶ Testar animação (loop)';dirty=true}
+  if(b.dataset.tab!=='anim'&&b.dataset.tab!=='estilo'){demo=false;setDemoText();dirty=true}
 });
 
 /* ---------- fontes ---------- */
@@ -647,10 +679,9 @@ $('#presetDel').onclick=()=>{
   if(v[0]!=='u')return alert('Selecione um dos "Meus presets" no menu da '+(editT==='in'?'entrada':'saída')+' para apagar.');
   delete S.userPresets[v.slice(2)];S[editT+'Sel']='__c';fillPresets();save();
 };
-$('#demoBtn').onclick=()=>{
-  demo=!demo;$('#demoBtn').textContent=demo?'■ Parar teste':'▶ Testar animação (loop)';
-  if(demo&&playing)pause();dirty=true;
-};
+function setDemoText(){$('#demoBtn').textContent=demo?'■ Parar teste':'▶ Testar animação (loop)';$('#kDemo').textContent=demo?'■ Parar teste':'▶ Testar esta linha'}
+function toggleDemo(){demo=!demo;setDemoText();if(demo&&playing)pause();dirty=true}
+$('#demoBtn').onclick=toggleDemo;
 
 /* ---------- arquivos de mídia ---------- */
 $('#btnBg').onclick=()=>$('#bgFile').click();
@@ -858,15 +889,16 @@ $('#themeSel').onchange=e=>{
 /* ---------- projeto: salvar/abrir/autosave ---------- */
 function projectData(){
   const o={};Object.keys(DEF).forEach(k=>o[k]=S[k]);
-  o.starts=S.lines.map(l=>l.start);o.inSel=S.inSel;o.outSel=S.outSel;o.inAnim=S.inAnim;o.outAnim=S.outAnim;o.userPresets=S.userPresets;o.font=S.font;
+  o.starts=S.lines.map(l=>l.start);o.kfill=S.lines.map(l=>(l.kd||l.kc)?{d:l.kd||null,c:l.kc||null}:null);o.inSel=S.inSel;o.outSel=S.outSel;o.inAnim=S.inAnim;o.outAnim=S.outAnim;o.userPresets=S.userPresets;o.font=S.font;
   return o;
 }
 function loadProject(o){
   Object.keys(DEF).forEach(k=>{if(o[k]!==undefined)S[k]=o[k]});
+  if(o.kCurve===undefined)S.kCurve=[1,1,1];
   if(o.inAnim)S.inAnim=o.inAnim;if(o.outAnim)S.outAnim=o.outAnim;
   S.inSel=o.inSel||'__c';S.outSel=o.outSel||'__c';S.userPresets=o.userPresets||{};
   const arr=lyricLines();
-  S.lines=arr.map((text,i)=>({text,start:(o.starts&&o.starts[i]!=null)?o.starts[i]:null}));
+  S.lines=arr.map((text,i)=>{const kf=o.kfill&&o.kfill[i]||{};return{text,start:(o.starts&&o.starts[i]!=null)?o.starts[i]:null,kd:kf.d||null,kc:kf.c||null}});
   S.sel=0;
   syncControls();fillPresets();buildKF();buildList();resizeCanvas();
 }
@@ -878,6 +910,43 @@ $('#saveProj').onclick=()=>{
 };
 $('#loadProj').onclick=()=>$('#projFile').click();
 $('#projFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{loadProject(JSON.parse(await f.text()))}catch(err){alert('Arquivo de projeto inválido.')}};
+
+/* ---------- controles do preenchimento ---------- */
+const kSame=(a,b)=>a&&b&&a.every((v,i)=>Math.abs(v-b[i])<1e-6);
+const kName=a=>Object.keys(CURVES).find(n=>kSame(CURVES[n],a));
+(function(){
+  const g=$('#kCurveSel'),l=$('#kLineCurve');
+  const add=(sel,v,t)=>{const o=document.createElement('option');o.value=v;o.textContent=t;sel.appendChild(o)};
+  Object.keys(CURVES).forEach(n=>{add(g,n,n);add(l,n,n)});
+  add(l,'','Padrão (igual às outras linhas)');add(l,'__c','Personalizada');
+})();
+function kLine(){return S.lines[S.sel]}
+function syncK(){
+  const l=kLine(),on=!!l;
+  $('#kCurveSel').value=kName(S.kCurve)||'Constante';
+  ['kDur','kLineCurve','kAuto','kDemo','kc0','kc1','kc2'].forEach(i=>$('#'+i).disabled=!on);
+  $('#kLineName').textContent=on?'Linha '+(S.sel+1)+': '+l.text:'Cole a letra na aba Letra e selecione uma linha.';
+  $('#kDur').value=on&&l.kd?l.kd:'';
+  $('#kLineCurve').value=on&&l.kc?(kName(l.kc)||'__c'):'';
+  const c=(on&&l.kc)||S.kCurve;
+  [0,1,2].forEach(i=>{const e=$('#kc'+i);e.value=c[i];e.nextElementSibling.textContent=(+c[i]).toFixed(1)+'x'});
+  $('#kCustom').style.display=on&&l.kc?'block':'none';
+}
+$('#kCurveSel').onchange=e=>{S.kCurve=[...CURVES[e.target.value]];dirty=true;save()};
+$('#kDur').addEventListener('input',e=>{const l=kLine(),v=parseFloat(e.target.value);if(!l)return;l.kd=v>0?v:null;dirty=true;save()});
+$('#kLineCurve').onchange=e=>{
+  const l=kLine(),v=e.target.value;if(!l)return;
+  if(v==='')l.kc=null;else if(v==='__c')l.kc=l.kc||[...S.kCurve];else l.kc=[...CURVES[v]];
+  syncK();dirty=true;save();
+};
+[0,1,2].forEach(i=>$('#kc'+i).addEventListener('input',()=>{
+  const l=kLine();if(!l)return;
+  l.kc=[0,1,2].map(j=>parseFloat($('#kc'+j).value));
+  [0,1,2].forEach(j=>$('#kc'+j).nextElementSibling.textContent=l.kc[j].toFixed(1)+'x');
+  $('#kLineCurve').value='__c';dirty=true;save();
+}));
+$('#kAuto').onclick=()=>{const l=kLine();if(!l)return;l.kd=null;l.kc=null;syncK();dirty=true;save()};
+$('#kDemo').onclick=toggleDemo;
 
 /* ---------- início ---------- */
 fillFonts();fillPresets();syncControls();buildKF();resizeCanvas();
