@@ -55,9 +55,20 @@ td input{padding:3px;width:100%;min-width:34px}
 #progBar{height:100%;width:0;background:var(--ok)}
 #wave{width:100%;height:70px;background:#0f0f17;border:1px solid var(--bd);border-radius:8px;cursor:pointer;touch-action:none;flex-shrink:0}
 @media(max-width:900px){main{grid-template-columns:1fr;height:auto}aside{min-height:420px}}
+#notice{position:fixed;inset:0;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+#notice[hidden]{display:none}
+#noticeBox{background:var(--pn);border:1px solid var(--ac);border-radius:12px;max-width:440px;padding:20px}
+#noticeBox h2{margin:0 0 8px;font-size:18px}
+#noticeBox p{margin:0 0 14px;color:var(--mu)}
+#noticeBox .g2{margin-top:4px}
 </style>
 </head>
 <body>
+<div id="notice" hidden><div id="noticeBox" role="dialog" aria-labelledby="noticeT">
+  <h2 id="noticeT">Atualização a caminho</h2>
+  <p>Em breve o editor ganha novos controles do karaokê (tempo e velocidade do preenchimento amarelo por linha). Seu trabalho fica guardado automaticamente neste navegador, mas, por garantia, <b>salve o projeto em arquivo agora</b> com o botão abaixo.</p>
+  <div class="g2"><button id="noticeSave" class="accent">Salvar projeto agora</button><button id="noticeOk">Entendi</button></div>
+</div></div>
 <header>
   <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><h1>🎤 Lyric Video Editor <small>v2</small></h1><a href="v1.html" style="color:#fff;background:#33334a;border-radius:6px;padding:4px 10px;text-decoration:none;font-size:13px">← Voltar para a v1</a></div>
   <div>
@@ -878,6 +889,19 @@ $('#saveProj').onclick=()=>{
 };
 $('#loadProj').onclick=()=>$('#projFile').click();
 $('#projFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{loadProject(JSON.parse(await f.text()))}catch(err){alert('Arquivo de projeto inválido.')}};
+
+/* ---------- aviso de atualização (aparece uma vez, só para quem já tem projeto) ---------- */
+(function(){
+  const KEY='lve_aviso_karaoke';
+  try{
+    if(localStorage.getItem(KEY))return;
+    const raw=localStorage.getItem('lve_autosave'),o=raw&&JSON.parse(raw);
+    if(!o||!(o.lyrics||o.title))return;
+  }catch(e){return}
+  const box=$('#notice');box.hidden=false;
+  $('#noticeSave').onclick=()=>$('#saveProj').click();
+  $('#noticeOk').onclick=()=>{box.hidden=true;try{localStorage.setItem(KEY,'1')}catch(e){}};
+})();
 
 /* ---------- início ---------- */
 fillFonts();fillPresets();syncControls();buildKF();resizeCanvas();
