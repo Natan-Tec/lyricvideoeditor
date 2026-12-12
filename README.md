@@ -9,7 +9,7 @@ Editor de vídeos de letra (lyric video) que roda direto no navegador (Chrome/Ed
 
 ## Versões
 
-- **v2** (`index.html`): versão atual, com efeito karaokê, onda do áudio com marcas arrastáveis, velocidade 0.5x/0.75x para sincronizar, desfazer marca, ajuste fino, importar/exportar `.lrc`, exportar `.srt`, temas prontos, brilho, caixa atrás do texto, alinhamento, espaçamento de letras, vinheta, zoom lento (Ken Burns) e contagem 3-2-1.
+- **v2** (`index.html`): versão atual, com efeito karaokê (com tempo por linha e editor de curva de velocidade do preenchimento: pontos arrastáveis, curvas salvas com nome e aplicação a várias linhas), onda do áudio com marcas arrastáveis, velocidade 0.5x/0.75x para sincronizar, desfazer marca, ajuste fino, importar/exportar `.lrc`, exportar `.srt`, temas prontos, brilho, caixa atrás do texto, alinhamento, espaçamento de letras, vinheta, zoom lento (Ken Burns) e contagem 3-2-1.
 - **v1** (`v1.html`): versão original, mais simples.
 
 Há um botão no topo de cada versão para trocar entre elas. O projeto (letra, tempos e estilo) é compartilhado entre as duas no mesmo navegador. Mantenha os dois arquivos na mesma pasta para o botão funcionar.
