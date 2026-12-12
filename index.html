@@ -866,6 +866,19 @@ $('#themeSel').onchange=e=>{
   Object.assign(S,t);syncControls();fillFonts();dirty=true;save();e.target.value='';
 };
 
+/* ---------- aviso de atualização (aparece uma vez, só para quem já tem projeto) ---------- */
+(function(){
+  const KEY='lve_aviso_karaoke';
+  try{
+    if(localStorage.getItem(KEY))return;
+    const raw=localStorage.getItem('lve_autosave'),o=raw&&JSON.parse(raw);
+    if(!o||!(o.lyrics||o.title))return;
+  }catch(e){return}
+  const box=$('#notice');box.hidden=false;
+  $('#noticeSave').onclick=()=>$('#saveProj').click();
+  $('#noticeOk').onclick=()=>{box.hidden=true;try{localStorage.setItem(KEY,'1')}catch(e){}};
+})();
+
 /* ---------- projeto: salvar/abrir/autosave ---------- */
 function projectData(){
   const o={};Object.keys(DEF).forEach(k=>o[k]=S[k]);
@@ -889,19 +902,6 @@ $('#saveProj').onclick=()=>{
 };
 $('#loadProj').onclick=()=>$('#projFile').click();
 $('#projFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{loadProject(JSON.parse(await f.text()))}catch(err){alert('Arquivo de projeto inválido.')}};
-
-/* ---------- aviso de atualização (aparece uma vez, só para quem já tem projeto) ---------- */
-(function(){
-  const KEY='lve_aviso_karaoke';
-  try{
-    if(localStorage.getItem(KEY))return;
-    const raw=localStorage.getItem('lve_autosave'),o=raw&&JSON.parse(raw);
-    if(!o||!(o.lyrics||o.title))return;
-  }catch(e){return}
-  const box=$('#notice');box.hidden=false;
-  $('#noticeSave').onclick=()=>$('#saveProj').click();
-  $('#noticeOk').onclick=()=>{box.hidden=true;try{localStorage.setItem(KEY,'1')}catch(e){}};
-})();
 
 /* ---------- início ---------- */
 fillFonts();fillPresets();syncControls();buildKF();resizeCanvas();
