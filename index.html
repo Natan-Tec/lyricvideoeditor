@@ -54,6 +54,7 @@ td input{padding:3px;width:100%;min-width:34px}
 #prog{height:10px;background:#0f0f17;border-radius:6px;overflow:hidden;margin-top:8px}
 #progBar{height:100%;width:0;background:var(--ok)}
 #wave{width:100%;height:70px;background:#0f0f17;border:1px solid var(--bd);border-radius:8px;cursor:pointer;touch-action:none;flex-shrink:0}
+#kEd{width:100%;height:160px;background:#0f0f17;border:1px solid var(--bd);border-radius:8px;touch-action:none;cursor:crosshair;display:block}
 @media(max-width:900px){main{grid-template-columns:1fr;height:auto}aside{min-height:420px}}
 </style>
 </head>
@@ -111,20 +112,27 @@ td input{padding:3px;width:100%;min-width:34px}
     <div class="f"><label>Tema pronto</label><select id="themeSel"><option value="">— escolher um tema —</option></select></div>
     <div class="f inl"><label><input type="checkbox" data-k="karaoke"> Efeito karaokê (a linha vai sendo preenchida enquanto canta)</label></div>
     <div class="f inl"><label>Cor do karaokê / brilho</label><input type="color" data-k="hiColor"></div>
-    <div class="f"><label>Velocidade do preenchimento (padrão para todas as linhas)</label><select id="kCurveSel"></select></div>
+    <div class="f"><label>Curva padrão do preenchimento (todas as linhas)</label><select id="kCurveSel"></select></div>
     <h3>Preenchimento da linha selecionada</h3>
     <div class="hint" id="kLineName"></div>
     <div class="g2" style="margin-top:6px">
       <div class="f"><label>Tempo (s) — vazio = automático</label><input type="number" id="kDur" min="0.2" max="60" step="0.1" placeholder="auto"></div>
       <div class="f"><label>Curva desta linha</label><select id="kLineCurve"></select></div>
     </div>
-    <div id="kCustom" style="display:none">
-      <div class="f inl"><label>Início</label><input type="range" id="kc0" min="0.2" max="3" step="0.1"><output></output></div>
-      <div class="f inl"><label>Meio</label><input type="range" id="kc1" min="0.2" max="3" step="0.1"><output></output></div>
-      <div class="f inl"><label>Fim</label><input type="range" id="kc2" min="0.2" max="3" step="0.1"><output></output></div>
-    </div>
-    <div class="g2"><button id="kAuto">Voltar ao automático</button><button id="kDemo" class="accent">▶ Testar esta linha</button></div>
-    <p class="hint">Escolha uma linha na lista. A velocidade diz o quanto o amarelo anda rápido em cada parte da linha: acima de 1 acelera, abaixo de 1 desacelera. Sem tempo definido, a duração é calculada pelo tamanho da letra. O tempo nunca passa do que a linha fica na tela.</p>
+    <div class="f inl" style="gap:14px"><label style="flex:none">Editar a curva:</label><label style="flex:none"><input type="radio" name="kT" value="line" checked> desta linha</label><label style="flex:none"><input type="radio" name="kT" value="global"> padrão geral</label></div>
+    <canvas id="kEd"></canvas>
+    <div class="hint" id="kPt" style="margin:4px 0"></div>
+    <p class="hint" style="margin:0 0 8px">Linha <b style="color:#9d86ff">roxa</b> = velocidade do amarelo (acima da linha do meio, 1x, acelera; abaixo, desacelera). Linha <b style="color:#ff4f9a">rosa</b> = quanto da linha já foi preenchido. <b>Clique</b> no gráfico para criar um ponto (até 8), <b>arraste</b> para mover, <b>duplo clique</b> para remover.</p>
+    <div class="g2"><button id="kDelPt">Remover ponto</button><button id="kAuto">Voltar ao automático</button></div>
+    <div class="f" style="margin-top:10px"><label>Guardar esta curva com um nome (curvas minhas)</label><input type="text" id="kName" placeholder="Ex.: Rap rápido">
+      <div class="g2" style="margin-top:6px"><button id="kSaveCurve">Salvar curva</button><button id="kDelCurve">Apagar curva</button></div></div>
+    <div class="f"><label>Aplicar a outras linhas</label>
+      <div class="g2"><input type="number" id="kFrom" min="1" placeholder="da linha"><input type="number" id="kTo" min="1" placeholder="até a linha"></div>
+      <div class="g2" style="margin-top:6px"><button id="kApplyRange">Aplicar ao trecho</button><button id="kApplyAll">Aplicar a todas</button></div>
+      <div class="f inl" style="margin-top:6px"><label><input type="checkbox" id="kCopyDur"> Copiar também o tempo (s)</label></div>
+      <div class="hint" id="kMsg"></div></div>
+    <button id="kDemo" class="accent" style="width:100%">▶ Testar esta linha</button>
+    <p class="hint">Sem tempo definido, a duração do preenchimento é calculada pelo tamanho da letra. O tempo nunca passa do que a linha fica na tela. Tudo isso é salvo junto com o projeto.</p>
     <div class="f"><label>Fonte</label>
       <select data-k="font" id="fontSel"></select>
       <button id="btnFont" style="margin-top:6px">Carregar fonte do PC (.ttf/.otf)</button>
@@ -271,15 +279,28 @@ function evalAnim(a,p){
 }
 
 /* ---------- preenchimento do karaokê: curva de velocidade ---------- */
-/* velocidades no início, no meio e no fim da linha; a curva é a área acumulada dessa velocidade */
-const CURVES={'Constante':[1,1,1],'Começa devagar':[.4,1,1.6],'Termina devagar':[1.6,1,.4],'Rápido no meio':[.5,1.8,.5],'Lento no meio':[1.5,.4,1.5]};
-function fillProg(u,sp){
-  u=clamp(u,0,1);
-  const v=x=>x<.5?sp[0]+(sp[1]-sp[0])*x*2:sp[1]+(sp[2]-sp[1])*(x-.5)*2;
-  const N=40;let a=0,tot=0;
+/* curva = lista de pontos [x,v]: x = posição no preenchimento (0 a 1), v = velocidade (1 = normal).
+   O amarelo avança no ritmo dessa velocidade; entre um ponto e o outro a velocidade muda em linha reta. */
+const VMIN=.2,VMAX=3,MAXPTS=8;
+const CURVES={'Constante':[[0,1],[1,1]],'Começa devagar':[[0,.4],[.5,1],[1,1.6]],'Termina devagar':[[0,1.6],[.5,1],[1,.4]],'Rápido no meio':[[0,.5],[.5,1.8],[1,.5]],'Lento no meio':[[0,1.5],[.5,.4],[1,1.5]]};
+const cloneC=c=>c.map(p=>[p[0],p[1]]);
+function normCurve(c){
+  if(!Array.isArray(c)||c.length<2)return cloneC(CURVES.Constante);
+  if(typeof c[0]==='number'){const n=c.length;c=c.map((v,i)=>[i/(n-1),v])}
+  c=c.map(p=>[clamp(+p[0]||0,0,1),clamp(+p[1]||1,VMIN,VMAX)]).sort((a,b)=>a[0]-b[0]).slice(0,MAXPTS);
+  c[0][0]=0;c[c.length-1][0]=1;
+  return c;
+}
+function speedAt(c,x){
+  if(x<=c[0][0])return c[0][1];
+  for(let i=1;i<c.length;i++){const a=c[i-1],b=c[i];if(x<=b[0])return b[0]>a[0]?a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0]):b[1]}
+  return c[c.length-1][1];
+}
+function fillProg(u,c){
+  u=clamp(u,0,1);const N=80;let a=0,tot=0;
   for(let i=0;i<N;i++){
-    const x0=i/N,x1=(i+1)/N,seg=(v(x0)+v(x1))/2/N;tot+=seg;
-    if(x1<=u)a+=seg;else if(x0<u)a+=(v(x0)+v(u))/2*(u-x0);
+    const x0=i/N,x1=(i+1)/N,seg=(speedAt(c,x0)+speedAt(c,x1))/2/N;tot+=seg;
+    if(x1<=u)a+=seg;else if(x0<u)a+=(speedAt(c,x0)+speedAt(c,u))/2*(u-x0);
   }
   return tot>0?a/tot:u;
 }
@@ -293,8 +314,9 @@ function karaProg(cur,t){
 const DEF={title:'',lyrics:'',font:'Arial',size:8,bold:true,italic:false,upper:false,color:'#ffffff',outC:'#000000',outW:0.9,
  shC:'#000000',shB:1.5,posY:50,maxW:86,lh:1.2,nextOn:true,nextOp:45,titleSize:9,titleTop:true,bg1:'#1b1b3a',bg2:'#0b0b14',dim:35,
  maxDur:12,latency:0.2,inDur:0.5,outDur:0.4,aspect:'16:9',res:'720',fps:'30',vol:100,
- karaoke:true,kCurve:[1,1,1],hiColor:'#ffd84d',spacing:0,align:'center',glow:0,boxOn:false,boxColor:'#000000',boxOp:55,vignette:25,kenburns:false,countdown:true,skipTags:true};
-const S=Object.assign({},DEF,{lines:[],sel:0,inSel:'b:Fade',outSel:'b:Fade',inAnim:clone(PRESETS_IN['Fade']),outAnim:clone(PRESETS_OUT['Fade']),userPresets:{}});
+ karaoke:true,kCurve:[[0,1],[1,1]],hiColor:'#ffd84d',spacing:0,align:'center',glow:0,boxOn:false,boxColor:'#000000',boxOp:55,vignette:25,kenburns:false,countdown:true,skipTags:true};
+const S=Object.assign({},DEF,{lines:[],sel:0,inSel:'b:Fade',outSel:'b:Fade',inAnim:clone(PRESETS_IN['Fade']),outAnim:clone(PRESETS_OUT['Fade']),userPresets:{},userCurves:{}});
+S.kCurve=cloneC(DEF.kCurve);
 let rate=1,editT='in',dirty=true,playing=false,T=0,lastNow=0,demo=false,exporting=false,abort=false,hasAudio=false;
 
 /* ---------- mídia ---------- */
@@ -602,6 +624,7 @@ document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.tab===b.dataset.tab));
   if(b.dataset.tab!=='anim'&&b.dataset.tab!=='estilo'){demo=false;setDemoText();dirty=true}
+  if(b.dataset.tab==='estilo')drawKEd();
 });
 
 /* ---------- fontes ---------- */
@@ -889,16 +912,16 @@ $('#themeSel').onchange=e=>{
 /* ---------- projeto: salvar/abrir/autosave ---------- */
 function projectData(){
   const o={};Object.keys(DEF).forEach(k=>o[k]=S[k]);
-  o.starts=S.lines.map(l=>l.start);o.kfill=S.lines.map(l=>(l.kd||l.kc)?{d:l.kd||null,c:l.kc||null}:null);o.inSel=S.inSel;o.outSel=S.outSel;o.inAnim=S.inAnim;o.outAnim=S.outAnim;o.userPresets=S.userPresets;o.font=S.font;
+  o.starts=S.lines.map(l=>l.start);o.kfill=S.lines.map(l=>(l.kd||l.kc)?{d:l.kd||null,c:l.kc||null}:null);o.userCurves=S.userCurves;o.inSel=S.inSel;o.outSel=S.outSel;o.inAnim=S.inAnim;o.outAnim=S.outAnim;o.userPresets=S.userPresets;o.font=S.font;
   return o;
 }
 function loadProject(o){
   Object.keys(DEF).forEach(k=>{if(o[k]!==undefined)S[k]=o[k]});
-  if(o.kCurve===undefined)S.kCurve=[1,1,1];
+  S.kCurve=normCurve(o.kCurve===undefined?CURVES.Constante:o.kCurve);S.userCurves={};Object.keys(o.userCurves||{}).forEach(n=>S.userCurves[n]=normCurve(o.userCurves[n]));fillCurveSelects();
   if(o.inAnim)S.inAnim=o.inAnim;if(o.outAnim)S.outAnim=o.outAnim;
   S.inSel=o.inSel||'__c';S.outSel=o.outSel||'__c';S.userPresets=o.userPresets||{};
   const arr=lyricLines();
-  S.lines=arr.map((text,i)=>{const kf=o.kfill&&o.kfill[i]||{};return{text,start:(o.starts&&o.starts[i]!=null)?o.starts[i]:null,kd:kf.d||null,kc:kf.c||null}});
+  S.lines=arr.map((text,i)=>{const kf=o.kfill&&o.kfill[i]||{};return{text,start:(o.starts&&o.starts[i]!=null)?o.starts[i]:null,kd:kf.d||null,kc:kf.c?normCurve(kf.c):null}});
   S.sel=0;
   syncControls();fillPresets();buildKF();buildList();resizeCanvas();
 }
@@ -912,41 +935,130 @@ $('#loadProj').onclick=()=>$('#projFile').click();
 $('#projFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{loadProject(JSON.parse(await f.text()))}catch(err){alert('Arquivo de projeto inválido.')}};
 
 /* ---------- controles do preenchimento ---------- */
-const kSame=(a,b)=>a&&b&&a.every((v,i)=>Math.abs(v-b[i])<1e-6);
-const kName=a=>Object.keys(CURVES).find(n=>kSame(CURVES[n],a));
-(function(){
-  const g=$('#kCurveSel'),l=$('#kLineCurve');
-  const add=(sel,v,t)=>{const o=document.createElement('option');o.value=v;o.textContent=t;sel.appendChild(o)};
-  Object.keys(CURVES).forEach(n=>{add(g,n,n);add(l,n,n)});
-  add(l,'','Padrão (igual às outras linhas)');add(l,'__c','Personalizada');
-})();
-function kLine(){return S.lines[S.sel]}
+let kTarget='line',kSel=1,kDrag=-1;
+const kLine=()=>S.lines[S.sel];
+const kcEq=(a,b)=>!!a&&!!b&&a.length===b.length&&a.every((p,i)=>Math.abs(p[0]-b[i][0])<1e-6&&Math.abs(p[1]-b[i][1])<1e-6);
+const kAll=()=>[...Object.entries(CURVES).map(([n,c])=>['b:'+n,n,c]),...Object.entries(S.userCurves).map(([n,c])=>['u:'+n,n,c])];
+const kFind=c=>{const f=kAll().find(x=>kcEq(x[2],c));return f?f[0]:null};
+const kGet=v=>{const f=kAll().find(x=>x[0]===v);return f?cloneC(f[2]):null};
+const kCurveOf=()=>kTarget==='global'?S.kCurve:((kLine()&&kLine().kc)||S.kCurve);
+function fillCurveSelects(){
+  [['kCurveSel',false],['kLineCurve',true]].forEach(([id,withDefault])=>{
+    const sel=$('#'+id);sel.innerHTML='';
+    const add=(p,v,t)=>{const o=document.createElement('option');o.value=v;o.textContent=t;p.appendChild(o)};
+    if(withDefault)add(sel,'','Padrão (igual às outras linhas)');
+    const g1=document.createElement('optgroup');g1.label='Prontas';Object.keys(CURVES).forEach(n=>add(g1,'b:'+n,n));sel.appendChild(g1);
+    const names=Object.keys(S.userCurves);
+    if(names.length){const g2=document.createElement('optgroup');g2.label='Minhas curvas';names.forEach(n=>add(g2,'u:'+n,n));sel.appendChild(g2)}
+    add(sel,'__c','Personalizada');
+  });
+}
 function syncK(){
-  const l=kLine(),on=!!l;
-  $('#kCurveSel').value=kName(S.kCurve)||'Constante';
-  ['kDur','kLineCurve','kAuto','kDemo','kc0','kc1','kc2'].forEach(i=>$('#'+i).disabled=!on);
+  const l=kLine(),on=!!l,c=kCurveOf();
+  $('#kCurveSel').value=kFind(S.kCurve)||'__c';
+  $('#kLineCurve').value=on&&l.kc?(kFind(l.kc)||'__c'):'';
+  ['kDur','kLineCurve','kAuto','kDemo','kApplyAll','kApplyRange'].forEach(i=>$('#'+i).disabled=!on);
   $('#kLineName').textContent=on?'Linha '+(S.sel+1)+': '+l.text:'Cole a letra na aba Letra e selecione uma linha.';
   $('#kDur').value=on&&l.kd?l.kd:'';
-  $('#kLineCurve').value=on&&l.kc?(kName(l.kc)||'__c'):'';
-  const c=(on&&l.kc)||S.kCurve;
-  [0,1,2].forEach(i=>{const e=$('#kc'+i);e.value=c[i];e.nextElementSibling.textContent=(+c[i]).toFixed(1)+'x'});
-  $('#kCustom').style.display=on&&l.kc?'block':'none';
+  document.querySelectorAll('input[name=kT]').forEach(r=>r.checked=r.value===kTarget);
+  kSel=clamp(kSel,0,c.length-1);
+  const p=c[kSel];
+  $('#kPt').textContent=(kTarget==='global'?'Padrão geral':on?'Linha '+(S.sel+1)+(l.kc?'':' (usando o padrão; mexer aqui cria uma curva só dela)'):'')+' — ponto '+(kSel+1)+' de '+c.length+': '+Math.round(p[0]*100)+'% do preenchimento, velocidade '+p[1].toFixed(2)+'x';
+  if(on&&!$('#kFrom').value)$('#kFrom').value=S.sel+1;
+  if(on&&!$('#kTo').value)$('#kTo').value=S.lines.length;
+  drawKEd();
 }
-$('#kCurveSel').onchange=e=>{S.kCurve=[...CURVES[e.target.value]];dirty=true;save()};
-$('#kDur').addEventListener('input',e=>{const l=kLine(),v=parseFloat(e.target.value);if(!l)return;l.kd=v>0?v:null;dirty=true;save()});
+function kEdit(fn){
+  let c;
+  if(kTarget==='global')c=S.kCurve;
+  else{const l=kLine();if(!l)return;if(!l.kc)l.kc=cloneC(S.kCurve);c=l.kc}
+  fn(c);dirty=true;save();syncK();
+}
+/* gráfico */
+const kEd=$('#kEd'),kx=kEd.getContext('2d');
+const kG=()=>{const r=kEd.getBoundingClientRect();return{w:r.width,h:r.height,k:window.devicePixelRatio||1,pad:14,r}};
+const kXp=(x,g)=>g.pad+x*(g.w-2*g.pad),kYp=(v,g)=>g.h-g.pad-(v-VMIN)/(VMAX-VMIN)*(g.h-2*g.pad);
+function drawKEd(){
+  const g=kG();if(g.w<10)return;
+  kEd.width=Math.round(g.w*g.k);kEd.height=Math.round(g.h*g.k);
+  const c=kx,cur=kCurveOf(),own=kTarget==='global'||(kLine()&&kLine().kc);
+  c.setTransform(g.k,0,0,g.k,0,0);c.clearRect(0,0,g.w,g.h);
+  c.font='10px sans-serif';c.fillStyle='#6b6b88';c.lineWidth=1;
+  [.5,1,2,3].forEach(v=>{const y=kYp(v,g);c.strokeStyle=v===1?'#4b4b78':'#26263a';c.beginPath();c.moveTo(g.pad,y);c.lineTo(g.w-g.pad,y);c.stroke();c.fillText(v+'x',2,y-2)});
+  c.strokeStyle='rgba(255,79,154,.85)';c.lineWidth=1.5;c.beginPath();
+  for(let i=0;i<=60;i++){const x=i/60,y=g.h-g.pad-fillProg(x,cur)*(g.h-2*g.pad);i?c.lineTo(kXp(x,g),y):c.moveTo(kXp(x,g),y)}
+  c.stroke();
+  c.strokeStyle=own?'#8b6cff':'#55557a';c.lineWidth=2.5;c.beginPath();
+  cur.forEach((p,i)=>i?c.lineTo(kXp(p[0],g),kYp(p[1],g)):c.moveTo(kXp(p[0],g),kYp(p[1],g)));c.stroke();
+  cur.forEach((p,i)=>{c.beginPath();c.arc(kXp(p[0],g),kYp(p[1],g),i===kSel?8:6,0,7);c.fillStyle=i===kSel?'#ff4f9a':'#fff';c.fill();c.strokeStyle='#8b6cff';c.lineWidth=2;c.stroke()});
+}
+if(window.ResizeObserver)new ResizeObserver(drawKEd).observe(kEd);
+function kPos(e,g){const y=e.clientY-g.r.top;return[clamp((e.clientX-g.r.left-g.pad)/(g.w-2*g.pad),0,1),clamp(VMIN+(g.h-g.pad-y)/(g.h-2*g.pad)*(VMAX-VMIN),VMIN,VMAX)]}
+function kNear(e,g){
+  const cur=kCurveOf();let best=-1,bd=16;
+  cur.forEach((p,i)=>{const d=Math.hypot(kXp(p[0],g)+g.r.left-e.clientX,kYp(p[1],g)+g.r.top-e.clientY);if(d<bd){bd=d;best=i}});
+  return best;
+}
+const kSnap=v=>clamp(Math.round(v*20)/20,VMIN,VMAX);
+kEd.addEventListener('pointerdown',e=>{
+  if(kTarget==='line'&&!kLine())return;
+  const g=kG(),i=kNear(e,g);kEd.setPointerCapture(e.pointerId);
+  if(i>=0){kSel=i;kDrag=i;syncK();return}
+  if(kCurveOf().length>=MAXPTS){$('#kPt').textContent='Máximo de '+MAXPTS+' pontos. Remova um para criar outro.';return}
+  const[x,v]=kPos(e,g),nv=kSnap(v);
+  kEdit(c=>{c.push([x,nv]);c.sort((a,b)=>a[0]-b[0]);kSel=c.findIndex(p=>p[0]===x&&p[1]===nv);kDrag=kSel});
+});
+kEd.addEventListener('pointermove',e=>{
+  if(kDrag<0)return;
+  const[x,v]=kPos(e,kG()),i=kDrag;
+  kEdit(c=>{
+    c[i][1]=kSnap(v);
+    if(i>0&&i<c.length-1)c[i][0]=clamp(x,c[i-1][0]+.02,c[i+1][0]-.02);
+  });
+});
+const kEnd=()=>{kDrag=-1};
+kEd.addEventListener('pointerup',kEnd);kEd.addEventListener('pointercancel',kEnd);
+function kRemove(i){
+  if(i<=0||i>=kCurveOf().length-1)return;
+  kEdit(c=>{if(c.length>2){c.splice(i,1);kSel=Math.min(i,c.length-1)}});
+}
+kEd.addEventListener('dblclick',e=>{const i=kNear(e,kG());if(i>0)kRemove(i)});
+$('#kDelPt').onclick=()=>kRemove(kSel);
+/* seletores, tempo, voltar ao automático */
+document.querySelectorAll('input[name=kT]').forEach(r=>r.onchange=()=>{if(r.checked){kTarget=r.value;kSel=0;syncK()}});
+$('#kCurveSel').onchange=e=>{const c=kGet(e.target.value);if(c){S.kCurve=c;kTarget='global';kSel=0;dirty=true;save()}syncK()};
 $('#kLineCurve').onchange=e=>{
   const l=kLine(),v=e.target.value;if(!l)return;
-  if(v==='')l.kc=null;else if(v==='__c')l.kc=l.kc||[...S.kCurve];else l.kc=[...CURVES[v]];
-  syncK();dirty=true;save();
+  if(v==='')l.kc=null;else if(v==='__c')l.kc=l.kc||cloneC(S.kCurve);else l.kc=kGet(v);
+  kTarget='line';kSel=0;dirty=true;save();syncK();
 };
-[0,1,2].forEach(i=>$('#kc'+i).addEventListener('input',()=>{
-  const l=kLine();if(!l)return;
-  l.kc=[0,1,2].map(j=>parseFloat($('#kc'+j).value));
-  [0,1,2].forEach(j=>$('#kc'+j).nextElementSibling.textContent=l.kc[j].toFixed(1)+'x');
-  $('#kLineCurve').value='__c';dirty=true;save();
-}));
-$('#kAuto').onclick=()=>{const l=kLine();if(!l)return;l.kd=null;l.kc=null;syncK();dirty=true;save()};
+$('#kDur').addEventListener('input',e=>{const l=kLine(),v=parseFloat(e.target.value);if(!l)return;l.kd=v>0?v:null;dirty=true;save()});
+$('#kAuto').onclick=()=>{const l=kLine();if(!l)return;l.kd=null;l.kc=null;kTarget='line';kSel=0;dirty=true;save();syncK()};
 $('#kDemo').onclick=toggleDemo;
+/* curvas minhas */
+$('#kSaveCurve').onclick=()=>{
+  const n=$('#kName').value.trim();if(!n)return alert('Digite um nome para a curva.');
+  if(CURVES[n])return alert('Esse nome já é de uma curva pronta. Escolha outro.');
+  const c=cloneC(kCurveOf());S.userCurves[n]=c;
+  if(kTarget==='global')S.kCurve=cloneC(c);else if(kLine())kLine().kc=cloneC(c);
+  fillCurveSelects();$('#kName').value='';save();dirty=true;syncK();
+};
+$('#kDelCurve').onclick=()=>{
+  const k=kFind(kCurveOf());
+  if(!k||k[0]!=='u')return alert('Mostre no gráfico uma das "Minhas curvas" para apagá-la.');
+  delete S.userCurves[k.slice(2)];fillCurveSelects();save();syncK();
+};
+/* aplicar a várias linhas */
+function kApply(a,b){
+  const src=cloneC(kCurveOf()),l=kLine(),d=l&&l.kd,n=S.lines.length;
+  a=clamp(Math.round(a)||1,1,n);b=clamp(Math.round(b)||n,a,n);
+  for(let i=a-1;i<b;i++){S.lines[i].kc=cloneC(src);if($('#kCopyDur').checked)S.lines[i].kd=d||null}
+  $('#kMsg').textContent='Aplicado às linhas '+a+' a '+b+' ('+(b-a+1)+').';
+  dirty=true;save();syncK();
+}
+$('#kApplyAll').onclick=()=>kApply(1,S.lines.length);
+$('#kApplyRange').onclick=()=>kApply(parseFloat($('#kFrom').value),parseFloat($('#kTo').value));
+fillCurveSelects();
 
 /* ---------- início ---------- */
 fillFonts();fillPresets();syncControls();buildKF();resizeCanvas();
