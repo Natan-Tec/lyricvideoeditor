@@ -110,9 +110,11 @@ td input{padding:3px;width:100%;min-width:34px}
       <button id="btnClear">Limpar todos os tempos</button>
     </div>
     <div class="g2" style="margin-top:8px"><button id="nudgeM">Linha −0.1s</button><button id="nudgeP">Linha +0.1s</button></div>
-    <div class="g2" style="margin-top:8px"><button id="btnLrcIn">Importar .lrc / .txt</button><button id="btnLrcOut">Exportar .lrc</button></div>
+    <div class="g2" style="margin-top:8px"><button id="btnLrcIn">Importar .slja / .lrc / .txt</button><button id="btnLrcOut">Exportar .lrc</button></div>
     <button id="btnSrtOut" style="margin-top:8px;width:100%">Exportar legenda .srt</button>
-    <input type="file" id="lrcFile" accept=".lrc,.txt" hidden>
+    <input type="file" id="lrcFile" accept=".lrc,.txt,.slja,.zip" hidden>
+    <div class="hint" id="impMsg">Também dá para arrastar um arquivo .slja (Louvor JA) para a página.</div>
+    <div class="g2" style="margin-top:8px"><button id="offM">Todos os tempos −0.1s</button><button id="offP">Todos os tempos +0.1s</button></div>
     <div class="f inl" style="margin-top:8px"><label><input type="checkbox" data-k="skipTags"> Ignorar linhas como [Refrão]</label></div>
     <div class="f" style="margin-top:10px"><label>Compensar atraso do toque (s)</label><input type="number" step="0.05" min="0" max="1" data-k="latency"></div>
     <div class="f"><label>Tempo máx. de uma linha na tela (s)</label><input type="number" step="0.5" min="1" max="60" data-k="maxDur"></div>
@@ -354,7 +356,8 @@ function dur(){
 }
 function outSize(res){res=+(res||S.res);const l=Math.round(res*16/9/2)*2;if(S.aspect==='9:16')return[res,l];if(S.aspect==='1:1')return[res,res];return[l,res]}
 
-function lyricLines(){return S.lyrics.split('\n').map(x=>x.trim()).filter(l=>l&&!(S.skipTags&&/^\[[^\]]*\]$/.test(l)))}
+const CLR='[tela limpa]',isClr=t=>t===CLR;
+function lyricLines(){return S.lyrics.split('\n').map(x=>x.trim()).filter(l=>l&&(l===CLR||!(S.skipTags&&/^\[[^\]]*\]$/.test(l))))}
 /* ---------- modelo das linhas ---------- */
 function buildModel(){
   const d=dur();
@@ -363,9 +366,10 @@ function buildModel(){
     const nx=timed[k+1];let e=l.start+S.maxDur;
     if(nx)e=Math.min(e,nx.start);else if(hasAudio)e=Math.min(e,d);
     l.end=Math.max(e,l.start+0.05);
-    const n=S.lines[l.i+1];l.next=n?n.text:'';
+    const n=S.lines[l.i+1];l.next=n&&!isClr(n.text)?n.text:'';
   });
-  return{lines:timed,firstStart:timed.length?timed[0].start:null};
+  const vis=timed.filter(l=>!isClr(l.text));
+  return{lines:vis,firstStart:vis.length?vis[0].start:null};
 }
 
 /* ---------- desenho ---------- */
@@ -728,12 +732,12 @@ $('#bgFile').onchange=e=>{
 };
 $('#btnBgX').onclick=()=>{bg.kind=null;bgVideo.pause();bgVideo.removeAttribute('src');$('#bgName').textContent='Nenhum';dirty=true};
 $('#btnAu').onclick=()=>$('#auFile').click();
-$('#auFile').onchange=e=>{
-  const f=e.target.files[0];if(!f)return;
+$('#auFile').onchange=e=>{const f=e.target.files[0];if(f)setAudio(f)};
+function setAudio(f){
   pause();computePeaks(f);audioEl.src=URL.createObjectURL(f);audioEl.defaultPlaybackRate=rate;audioEl.load();audioEl.playbackRate=rate;hasAudio=true;
   audioEl.onloadedmetadata=()=>{$('#auName').textContent=f.name+' ('+fmt(audioEl.duration)+')';T=0;dirty=true};
   $('#auName').textContent=f.name;
-};
+}
 $('#btnAuX').onclick=()=>{pause();audioEl.removeAttribute('src');audioEl.load();hasAudio=false;peaks=null;$('#auName').textContent='Nenhum';T=0;dirty=true};
 
 /* ---------- exportação ---------- */
@@ -878,7 +882,7 @@ const lrcT=t=>{const m=Math.floor(t/60),s=t-m*60;return '['+String(m).padStart(2
 const srtT=t=>{const h=Math.floor(t/3600),m=Math.floor(t%3600/60),s=Math.floor(t%60),ms=Math.min(999,Math.round((t-Math.floor(t))*1000));return [h,m,s].map(x=>String(x).padStart(2,'0')).join(':')+','+String(ms).padStart(3,'0')};
 $('#btnLrcOut').onclick=()=>{
   let o=S.title?'[ti:'+S.title+']\n':'';
-  S.lines.forEach(l=>{o+=(l.start!=null?lrcT(l.start):'')+l.text+'\n'});
+  S.lines.forEach(l=>{o+=(l.start!=null?lrcT(l.start):'')+(isClr(l.text)?'':l.text)+'\n'});
   download(baseName()+'.lrc',o);
 };
 $('#btnSrtOut').onclick=()=>{
@@ -887,8 +891,109 @@ $('#btnSrtOut').onclick=()=>{
   download(baseName()+'.srt',o);
 };
 $('#btnLrcIn').onclick=()=>$('#lrcFile').click();
-$('#lrcFile').onchange=async e=>{
-  const f=e.target.files[0];if(!f)return;e.target.value='';
+const impMsg=t=>{$('#impMsg').textContent=t};
+async function importFile(f){
+  const sig=new Uint8Array(await f.slice(0,2).arrayBuffer());
+  if(sig[0]===0x50&&sig[1]===0x4B){
+    try{await importSlja(f)}catch(err){impMsg('Erro: '+err.message);alert(err.message)}
+  }else if(/\.slja$/i.test(f.name)){alert('Esse arquivo .slja não é um ZIP válido.')}
+  else importLrc(f);
+}
+$('#lrcFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)importFile(f)};
+['dragover','drop'].forEach(ev=>document.addEventListener(ev,e=>{
+  const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];
+  if(!f||!/\.(slja|zip|lrc|txt)$/i.test(f.name))return;
+  e.preventDefault();if(ev==='drop')importFile(f);
+}));
+$('#offM').onclick=()=>offsetAll(-0.1);
+$('#offP').onclick=()=>offsetAll(0.1);
+function offsetAll(dt){S.lines.forEach(l=>{if(l.start!=null)l.start=Math.max(0,Math.round((l.start+dt)*100)/100)});buildList();save()}
+
+/* ---------- importar .slja (Louvor JA) ---------- */
+/* .slja = ZIP com audio/ e slides.lja (INI). Tudo no navegador, sem bibliotecas. */
+async function unzip(buf){
+  const dv=new DataView(buf),u8=new Uint8Array(buf);let e=-1;
+  for(let i=buf.byteLength-22;i>=Math.max(0,buf.byteLength-65557);i--)if(dv.getUint32(i,true)===0x06054b50){e=i;break}
+  if(e<0)throw new Error('Arquivo não é um ZIP válido.');
+  const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const out=[];
+  for(let k=0;k<n;k++){
+    if(dv.getUint32(p,true)!==0x02014b50)break;
+    const method=dv.getUint16(p+10,true),csize=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lh=dv.getUint32(p+42,true);
+    const flags=dv.getUint16(p+8,true);
+    const name=new TextDecoder(flags&0x800?'utf-8':'windows-1252').decode(u8.subarray(p+46,p+46+nl));
+    p+=46+nl+xl+cl;
+    if(name.endsWith('/'))continue;
+    out.push({name,method,csize,lh});
+  }
+  const get=async f=>{
+    const o=f.lh,start=o+30+dv.getUint16(o+26,true)+dv.getUint16(o+28,true),data=u8.subarray(start,start+f.csize);
+    if(f.method===0)return data.slice();
+    if(f.method!==8)throw new Error('Compressão do ZIP não suportada.');
+    if(typeof DecompressionStream==='undefined')throw new Error('Este navegador não consegue descompactar. Use Chrome ou Edge atualizado.');
+    const ds=new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(ds).arrayBuffer());
+  };
+  return out.map(f=>({name:f.name,read:()=>get(f)}));
+}
+function decodeText(u8){
+  let t;
+  try{t=new TextDecoder('utf-8',{fatal:true}).decode(u8)}catch(e){t=new TextDecoder('windows-1252').decode(u8)}
+  t=t.replace(/^\uFEFF/,'');
+  /* corrige acentos trocados (ex.: "coraçăo" -> "coração") */
+  const fix={'ă':'ã','Ă':'Ã','ę':'ê','Ę':'Ê','ő':'õ','Ő':'Õ','ŕ':'à','Ŕ':'À'};
+  return t.replace(/[ăĂęĘőŐŕŔ]/g,c=>fix[c]);
+}
+function parseIni(text){
+  const secs={};let cur=null;
+  for(const raw of text.split(/\r?\n/)){
+    const l=raw.trim();if(!l||l[0]===';'||l[0]==='#')continue;
+    const m=l.match(/^\[(.+)\]$/);if(m){cur=secs[m[1]]={};continue}
+    const i=l.indexOf('=');if(i>0&&cur)cur[l.slice(0,i).trim().toLowerCase()]=l.slice(i+1).trim();
+  }
+  return secs;
+}
+function hmsToSec(h){
+  const m=(h||'').match(/^(\d+):(\d+):(\d+(?:[.,]\d+)?)$/);
+  return m?(+m[1])*3600+(+m[2])*60+parseFloat(m[3].replace(',','.')):null;
+}
+async function importSlja(f){
+  impMsg('Descompactando apresentação…');
+  const files=await unzip(await f.arrayBuffer());
+  const lja=files.find(x=>/(^|\/)slides\.lja$/i.test(x.name))||files.find(x=>/\.lja$/i.test(x.name));
+  if(!lja)throw new Error('slides.lja não encontrado dentro do arquivo.');
+  const ini=parseIni(decodeText(await lja.read()));
+  const g=ini['Geral']||{};
+  const slides=Object.keys(ini).map(k=>{const m=k.match(/^Slide:(\d+)$/i);return m?{n:+m[1],d:ini[k]}:null}).filter(Boolean).sort((a,b)=>a.n-b.n);
+  if(!slides.length)throw new Error('Nenhum slide encontrado em slides.lja.');
+  impMsg('Lendo '+slides.length+' slides e áudio…');
+  const list=[];
+  for(const s of slides){
+    let t=hmsToSec(s.d.tempo_hms);
+    if(t==null&&s.d.tempo!=null&&!isNaN(+s.d.tempo))t=+s.d.tempo/192000;
+    if(t==null)continue;
+    const text=(s.d.letra||'').replace(/\\n/g,' ').replace(/\s+/g,' ').trim();
+    list.push({t:Math.round(t*1000)/1000,text:text||CLR});
+  }
+  if(!list.length)throw new Error('Os slides não têm tempos.');
+  S.title=g.nome||S.title;
+  S.lyrics=list.map(x=>x.text).join('\n');S.skipTags=false;
+  S.lines=list.map(x=>({text:x.text,start:Math.round(x.t*100)/100}));S.sel=0;
+  syncControls();buildList();save();
+  /* áudio */
+  const isAud=n=>/\.(mp3|wav|ogg|m4a|flac|aac|opus)$/i.test(n);
+  const want=(g.url_musica||'').replace(/\\/g,'/').toLowerCase();
+  const af=files.find(x=>want&&x.name.toLowerCase()===want)||files.find(x=>/(^|\/)audio\//i.test(x.name)&&isAud(x.name))||files.find(x=>isAud(x.name));
+  let aMsg='sem áudio (escolha o arquivo na aba Fundo/Áudio)';
+  if(af&&g.audio!=='0'){
+    const ext=af.name.split('.').pop().toLowerCase(),mime={mp3:'audio/mpeg',wav:'audio/wav',ogg:'audio/ogg',m4a:'audio/mp4',flac:'audio/flac',aac:'audio/aac',opus:'audio/ogg'}[ext]||'audio/mpeg';
+    setAudio(new File([await af.read()],af.name.split('/').pop(),{type:mime}));
+    aMsg='áudio sincronizado';
+  }
+  const clr=list.filter(x=>x.text===CLR).length;
+  impMsg('Importado: '+(g.nome||f.name)+' ('+list.length+' slides, '+clr+' de tela limpa, '+aMsg+')');
+}
+
+async function importLrc(f){
   const txt=(await f.text()).replace(/^﻿/,''),timed=[],plain=[];
   for(const raw of txt.split(/\r?\n/)){
     let line=raw.trim();if(!line)continue;
@@ -896,7 +1001,7 @@ $('#lrcFile').onchange=async e=>{
     if(/^\[[a-z]+:.*\]$/i.test(line))continue;
     const tags=[];let m;
     while((m=line.match(/^\[(\d+):(\d+(?:[.,]\d+)?)\]\s*/))){tags.push(parseInt(m[1])*60+parseFloat(m[2].replace(',','.')));line=line.slice(m[0].length)}
-    line=line.trim();if(!line)continue;
+    line=line.trim();if(!line){if(!tags.length)continue;line=CLR}
     if(tags.length)tags.forEach(t=>timed.push({t,text:line}));else plain.push({t:null,text:line});
   }
   const list=timed.length?timed.sort((a,b)=>a.t-b.t):plain;
@@ -904,7 +1009,7 @@ $('#lrcFile').onchange=async e=>{
   S.lyrics=list.map(x=>x.text).join('\n');S.skipTags=false;
   S.lines=list.map(x=>({text:x.text,start:x.t==null?null:Math.round(x.t*100)/100}));S.sel=0;
   syncControls();buildList();save();
-};
+}
 
 /* ---------- temas ---------- */
 const THEMES={
