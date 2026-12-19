@@ -112,7 +112,7 @@ td input{padding:3px;width:100%;min-width:34px}
     </div>
     <div class="g2" style="margin-top:8px"><button id="nudgeM">Linha −0.1s</button><button id="nudgeP">Linha +0.1s</button></div>
     <div class="g2" style="margin-top:8px"><button id="btnLrcIn">Importar .slja / .lrc / .txt</button><button id="btnLrcOut">Exportar .lrc</button></div>
-    <button id="btnSrtOut" style="margin-top:8px;width:100%">Exportar legenda .srt</button>
+    <div class="g2" style="margin-top:8px"><button id="btnSrtOut">Exportar legenda .srt</button><button id="btnSljaOut">Exportar .slja (Louvor JA)</button></div>
     <input type="file" id="lrcFile" accept=".lrc,.txt,.slja,.zip" hidden>
     <div class="hint" id="impMsg">Também dá para arrastar um arquivo .slja (Louvor JA) para a página.</div>
     <div class="g2" style="margin-top:8px"><button id="offM">Todos os tempos −0.1s</button><button id="offP">Todos os tempos +0.1s</button></div>
@@ -734,12 +734,13 @@ $('#bgFile').onchange=e=>{
 $('#btnBgX').onclick=()=>{bg.kind=null;bgVideo.pause();bgVideo.removeAttribute('src');$('#bgName').textContent='Nenhum';dirty=true};
 $('#btnAu').onclick=()=>$('#auFile').click();
 $('#auFile').onchange=e=>{const f=e.target.files[0];if(f)setAudio(f)};
+let audioFile=null;
 function setAudio(f){
-  pause();computePeaks(f);audioEl.src=URL.createObjectURL(f);audioEl.defaultPlaybackRate=rate;audioEl.load();audioEl.playbackRate=rate;hasAudio=true;
+  audioFile=f;pause();computePeaks(f);audioEl.src=URL.createObjectURL(f);audioEl.defaultPlaybackRate=rate;audioEl.load();audioEl.playbackRate=rate;hasAudio=true;
   audioEl.onloadedmetadata=()=>{$('#auName').textContent=f.name+' ('+fmt(audioEl.duration)+')';T=0;dirty=true};
   $('#auName').textContent=f.name;
 }
-$('#btnAuX').onclick=()=>{pause();audioEl.removeAttribute('src');audioEl.load();hasAudio=false;peaks=null;$('#auName').textContent='Nenhum';T=0;dirty=true};
+$('#btnAuX').onclick=()=>{audioFile=null;pause();audioEl.removeAttribute('src');audioEl.load();hasAudio=false;peaks=null;$('#auName').textContent='Nenhum';T=0;dirty=true};
 
 /* ---------- exportação ---------- */
 const lite=()=>exporting&&$('#lite').checked;
@@ -909,6 +910,49 @@ $('#lrcFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)impo
 $('#offM').onclick=()=>offsetAll(-0.1);
 $('#offP').onclick=()=>offsetAll(0.1);
 function offsetAll(dt){S.lines.forEach(l=>{if(l.start!=null)l.start=Math.max(0,Math.round((l.start+dt)*100)/100)});buildList();save()}
+
+/* ---------- exportar .slja (Louvor JA) ---------- */
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+const crc32=u=>{let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CRC[(c^u[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0};
+function zipStore(files){
+  const enc=new TextEncoder(),parts=[],cd=[];let off=0;
+  for(const f of files){
+    const nm=enc.encode(f.name),crc=crc32(f.data),h=new DataView(new ArrayBuffer(30));
+    h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x800,true);h.setUint32(14,crc,true);h.setUint32(18,f.data.length,true);h.setUint32(22,f.data.length,true);h.setUint16(26,nm.length,true);
+    parts.push(new Uint8Array(h.buffer),nm,f.data);
+    const c=new DataView(new ArrayBuffer(46));
+    c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x800,true);c.setUint32(16,crc,true);c.setUint32(20,f.data.length,true);c.setUint32(24,f.data.length,true);c.setUint16(28,nm.length,true);c.setUint32(42,off,true);
+    cd.push(new Uint8Array(c.buffer),nm);off+=30+nm.length+f.data.length;
+  }
+  const cdSize=cd.reduce((a,x)=>a+x.length,0),e=new DataView(new ArrayBuffer(22));
+  e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cdSize,true);e.setUint32(16,off,true);
+  return new Blob([...parts,...cd,new Uint8Array(e.buffer)],{type:'application/zip'});
+}
+const W1252='€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008DŽ\u008F\u0090‘’“”•–—˜™š›œ\u009DžŸ';
+function encode1252(t){
+  const o=[];
+  for(const ch of t){
+    const c=ch.codePointAt(0),i=W1252.indexOf(ch);
+    o.push(c<128||(c>=160&&c<256)?c:i>=0?128+i:63);
+  }
+  return new Uint8Array(o);
+}
+const hms=t=>{const h=Math.floor(t/3600),m=Math.floor(t%3600/60),s=t%60,ms=Math.round((s-Math.floor(s))*1000);return [h,m,Math.floor(s)].map(x=>String(x).padStart(2,'0')).join(':')+(ms?'.'+String(ms).padStart(3,'0'):'')};
+$('#btnSljaOut').onclick=async()=>{
+  const timed=S.lines.filter(l=>l.start!=null).sort((a,b)=>a.start-b.start);
+  if(!timed.length)return alert('Marque o tempo de pelo menos uma linha.');
+  const sl=timed.map(l=>({t:l.start,text:isClr(l.text)?'':l.text}));
+  if(sl[0].t>0.05)sl.unshift({t:0,text:S.title||''});
+  const name=S.title||'Sem título',aud=audioFile?'audio/'+audioFile.name.replace(/[\\/]/g,'_'):'';
+  let ini='[Geral]\r\nslides='+sl.length+'\r\naudio='+(aud?1:0)+'\r\nurl_musica='+aud+'\r\nfaixa=cantado\r\nnome='+name+'\r\n';
+  sl.forEach((x,i)=>{
+    ini+='\r\n[Slide:'+(i+1)+']\r\ntipo='+(i===0?'CAPA':'LETRA')+'\r\n'+(x.text?'letra='+x.text.replace(/\s+/g,' ')+'\r\n':'')+'fundo_letra=1\r\ntamanho_letra=18\r\ntamanho_letra_aux=10\r\ncor_letra='+S.color+'\r\ncor_letra_aux=#EFB400\r\ncor_fundo=#000000\r\nimagem_posicao=5\r\ntempo_hms='+hms(x.t)+'\r\ntempo='+Math.round(x.t*192000)+'\r\n';
+  });
+  const files=[{name:'slides.lja',data:encode1252(ini)}];
+  if(aud)files.push({name:aud,data:new Uint8Array(await audioFile.arrayBuffer())});
+  const a=document.createElement('a');a.href=URL.createObjectURL(zipStore(files));a.download=baseName()+'.slja';document.body.appendChild(a);a.click();a.remove();
+  impMsg('Exportado: '+sl.length+' slides'+(aud?' com áudio.':' (sem áudio).'));
+};
 
 /* ---------- importar .slja (Louvor JA) ---------- */
 /* .slja = ZIP com audio/ e slides.lja (INI). Tudo no navegador, sem bibliotecas. */
