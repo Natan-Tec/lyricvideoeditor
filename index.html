@@ -74,6 +74,7 @@ td input{padding:3px;width:100%;min-width:34px}
   <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><h1>🎤 Lyric Video Editor <small>v2</small></h1><a href="v1.html" style="color:#fff;background:#33334a;border-radius:6px;padding:4px 10px;text-decoration:none;font-size:13px">← Voltar para a v1</a></div>
   <div>
     <button id="saveProj">Salvar projeto</button>
+    <button id="newProj">Novo projeto</button>
     <button id="loadProj">Abrir projeto</button>
     <input type="file" id="projFile" accept=".json" hidden>
   </div>
@@ -1059,6 +1060,17 @@ function save(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>{try{localStora
 $('#saveProj').onclick=()=>{
   const blob=new Blob([JSON.stringify(projectData(),null,1)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=(S.title||'projeto').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-')+'.lve.json';a.click();
+};
+$('#newProj').onclick=()=>{
+  pause();
+  Object.keys(DEF).forEach(k=>S[k]=clone(DEF[k]));
+  S.inAnim=clone(PRESETS_IN['Fade']);S.outAnim=clone(PRESETS_OUT['Fade']);
+  loadProject({inSel:'b:Fade',outSel:'b:Fade'});
+  $('#btnBgX').click();$('#btnAuX').click();
+  S.sel=0;T=0;kTarget='line';
+  try{localStorage.removeItem('lve_autosave')}catch(e){}
+  fillFonts();syncControls();buildList();dirty=true;
+  $('#impMsg').textContent='Também dá para arrastar um arquivo .slja (Louvor JA) para a página.';
 };
 $('#loadProj').onclick=()=>$('#projFile').click();
 $('#projFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{loadProject(JSON.parse(await f.text()))}catch(err){alert('Arquivo de projeto inválido.')}};
